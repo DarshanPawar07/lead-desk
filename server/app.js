@@ -9,9 +9,6 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
   const app = express();
   app.use(express.json());
 
-
- 
-
   function currentUser(req) {
     const id = Number(req.get('x-user-id'));
     if (!id) return null;
@@ -57,7 +54,7 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
 
     res.status(201).json({ id: Number(result.lastInsertRowid) });
   });
-  
+
   app.get('/api/stats', (req, res) => {
     // Counted from the database so every copy of the API agrees. "Today" is the IST day.
     const ymd = new Date(clock().getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -69,15 +66,16 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
 
   app.get('/api/leads', requireUser, (req, res) => {
     const scope = leadScope(req.user);
-    const leads = db
-      .prepare(`SELECT * FROM leads WHERE ${scope.where} ORDER BY created_at DESC`)
+    
+    const rows = db
+      .prepare(
+        `SELECT leads.*, users.name AS owner_name,
+                (SELECT COUNT(*) FROM notes WHERE notes.lead_id = leads.id) AS notes_count
+         FROM leads LEFT JOIN users ON users.id = leads.owner_id
+         WHERE ${scope.where}
+         ORDER BY leads.created_at DESC`,
+      )
       .all(...scope.params);
-
-    const rows = leads.map((lead) => {
-      const owner = lead.owner_id ? db.prepare('SELECT name FROM users WHERE id = ?').get(lead.owner_id) : null;
-      const { count } = db.prepare('SELECT COUNT(*) AS count FROM notes WHERE lead_id = ?').get(lead.id);
-      return { ...lead, owner_name: owner?.name ?? null, notes_count: count };
-    });
 
     res.json(rows);
   });
